@@ -9,7 +9,8 @@ START
 
 EXPORT AND IMPORT (FBX, DAE, glTF, GLB; export only: PMX)
   Scale sets the size of an exported model; 1 is the original size.
-  PMX is for MikuMikuDance. It comes with a MikuMikuEffect shader (.fx and TelltaleShader.fxsub); keep the files together.
+  PMX is for MikuMikuDance. It comes with a MikuMikuEffect shader: an .emd beside the model and a
+  folder with one .fx per material and the shared .fxsub files. Keep them together and keep the .emd named like the .pmx.
   File > Export model (Ctrl+E): selected mesh or all visible meshes, with up to four UV layers, materials, normals,
   vertex colours, PNG textures, and the skeleton with bone weights when a .skl is open.
   File > Import model into mesh (Ctrl+I): the file replaces the shape of the selected .d3dmesh. The mesh keeps its game

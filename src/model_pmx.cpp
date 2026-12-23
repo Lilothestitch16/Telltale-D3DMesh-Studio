@@ -1,16 +1,15 @@
-// MikuMikuDance export: PMX 2.0 plus MikuMikuEffect shaders (.fx and a shared .fxsub).
+// MikuMikuDance export: PMX 2.0 plus MikuMikuEffect shaders: one .fx per material, shared .fxsub files, and an .emd that assigns them.
 #include "model.h"
 #include "../stb/stb_image.h"
 #include "../stb/stb_image_write.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 static const float UNIT = 12.5f; // one MMD unit is 8 cm
 static const char FXSUB[] = R"FX(// Telltale Definitive Series look for MikuMikuEffect. Written by Telltale D3DMesh Studio.
-// The model's .fx includes this file once per material, after setting that material's values. It is not loaded on its own.
+// Each material's .fx sets its own values and then includes this file. It is not loaded on its own.
 
-#ifndef TT_SHARED
-#define TT_SHARED
 float4x4 WorldViewProjMatrix      : WORLDVIEWPROJECTION;
 float4x4 WorldMatrix              : WORLD;
 float4x4 LightWorldViewProjMatrix : WORLDVIEWPROJECTION < string Object = "Light"; >;
@@ -80,33 +79,30 @@ float4 TT_Shade(TT_Surface s, TT_V2P i, uniform bool selfShadow)
     c *= EXPOSURE; c /= 1 + max(max(c.r, c.g), c.b) * 0.25;
     return float4(pow(max(c, 0), 1 / 2.2), s.alpha * MaterialDiffuse.a);
 }
-#define TT_JOIN2(a, b) a##b
-#define TT_JOIN(a, b) TT_JOIN2(a, b)
-#endif
 
-// ---- one material
+// ---- this material
 #ifdef DIFFUSE_MAP
-texture2D TT_JOIN(DiffuseTex, MATERIAL) < string ResourceName = DIFFUSE_MAP; int Miplevels = 0; >;
-sampler2D TT_JOIN(DiffuseSmp, MATERIAL) = sampler_state { texture = <TT_JOIN(DiffuseTex, MATERIAL)>; MINFILTER = ANISOTROPIC; MAGFILTER = LINEAR; MIPFILTER = LINEAR; MAXANISOTROPY = 8; ADDRESSU = WRAP; ADDRESSV = WRAP; };
+texture2D DiffuseTex < string ResourceName = DIFFUSE_MAP; int Miplevels = 0; >;
+sampler2D DiffuseSmp = sampler_state { texture = <DiffuseTex>; MINFILTER = ANISOTROPIC; MAGFILTER = LINEAR; MIPFILTER = LINEAR; MAXANISOTROPY = 8; ADDRESSU = WRAP; ADDRESSV = WRAP; };
 #endif
 #ifdef NORMAL_MAP
-texture2D TT_JOIN(NormalTex, MATERIAL) < string ResourceName = NORMAL_MAP; int Miplevels = 0; >;
-sampler2D TT_JOIN(NormalSmp, MATERIAL) = sampler_state { texture = <TT_JOIN(NormalTex, MATERIAL)>; MINFILTER = ANISOTROPIC; MAGFILTER = LINEAR; MIPFILTER = LINEAR; MAXANISOTROPY = 8; ADDRESSU = WRAP; ADDRESSV = WRAP; };
+texture2D NormalTex < string ResourceName = NORMAL_MAP; int Miplevels = 0; >;
+sampler2D NormalSmp = sampler_state { texture = <NormalTex>; MINFILTER = ANISOTROPIC; MAGFILTER = LINEAR; MIPFILTER = LINEAR; MAXANISOTROPY = 8; ADDRESSU = WRAP; ADDRESSV = WRAP; };
 #endif
 #ifdef SPECULAR_MAP
-texture2D TT_JOIN(SpecularTex, MATERIAL) < string ResourceName = SPECULAR_MAP; int Miplevels = 0; >;
-sampler2D TT_JOIN(SpecularSmp, MATERIAL) = sampler_state { texture = <TT_JOIN(SpecularTex, MATERIAL)>; MINFILTER = LINEAR; MAGFILTER = LINEAR; MIPFILTER = LINEAR; ADDRESSU = WRAP; ADDRESSV = WRAP; };
+texture2D SpecularTex < string ResourceName = SPECULAR_MAP; int Miplevels = 0; >;
+sampler2D SpecularSmp = sampler_state { texture = <SpecularTex>; MINFILTER = LINEAR; MAGFILTER = LINEAR; MIPFILTER = LINEAR; ADDRESSU = WRAP; ADDRESSV = WRAP; };
 #endif
 #ifdef DETAIL_MAP
-texture2D TT_JOIN(DetailTex, MATERIAL) < string ResourceName = DETAIL_MAP; int Miplevels = 0; >;
-sampler2D TT_JOIN(DetailSmp, MATERIAL) = sampler_state { texture = <TT_JOIN(DetailTex, MATERIAL)>; MINFILTER = ANISOTROPIC; MAGFILTER = LINEAR; MIPFILTER = LINEAR; MAXANISOTROPY = 8; ADDRESSU = WRAP; ADDRESSV = WRAP; };
+texture2D DetailTex < string ResourceName = DETAIL_MAP; int Miplevels = 0; >;
+sampler2D DetailSmp = sampler_state { texture = <DetailTex>; MINFILTER = ANISOTROPIC; MAGFILTER = LINEAR; MIPFILTER = LINEAR; MAXANISOTROPY = 8; ADDRESSU = WRAP; ADDRESSV = WRAP; };
 #endif
 
-float4 TT_JOIN(PS, MATERIAL)(TT_V2P i, uniform bool selfShadow) : COLOR
+float4 PS(TT_V2P i, uniform bool selfShadow) : COLOR
 {
     TT_Surface s; float4 t = float4(0.459, 0.448, 0.437, 1);
 #ifdef DIFFUSE_MAP
-    t = tex2D(TT_JOIN(DiffuseSmp, MATERIAL), i.Uv);
+    t = tex2D(DiffuseSmp, i.Uv);
 #endif
     s.albedo = TT_Linear(t.rgb); s.alpha = SEE_THROUGH ? t.a : 1;
 #ifdef HUE_SATURATION
@@ -118,42 +114,24 @@ float4 TT_JOIN(PS, MATERIAL)(TT_V2P i, uniform bool selfShadow) : COLOR
     s.albedo *= DIFFUSE_COLOR;
     s.ink = 0; s.lineColor = 0;
 #ifdef DETAIL_MAP
-    float d = tex2D(TT_JOIN(DetailSmp, MATERIAL), DETAIL_UV_SET == 2 ? i.Uv2 : i.Uv).r;     // hand-inked lines, bright = ink
+    float d = tex2D(DetailSmp, DETAIL_UV_SET == 2 ? i.Uv2 : i.Uv).r;     // hand-inked lines, bright = ink
     if (DETAIL_IS_OUTLINE) { float w = max(fwidth(d), 0.02); d = smoothstep(0.5 - w, 0.5 + w, d); } else d = smoothstep(0.1, 0.6, d);
     s.ink = saturate(d * INK_LINES); s.lineColor = DETAIL_COLOR;
 #endif
     s.normalMap = float3(0, 0, 1); s.hasNormal = 0;
 #ifdef NORMAL_MAP
-    s.normalMap = tex2D(TT_JOIN(NormalSmp, MATERIAL), i.Uv).xyz * 2 - 1; s.normalMap.xy *= NORMAL_SIGN; s.hasNormal = 1;
+    s.normalMap = tex2D(NormalSmp, i.Uv).xyz * 2 - 1; s.normalMap.xy *= NORMAL_SIGN; s.hasNormal = 1;
 #endif
     float4 sp = float4(0.037, 0.037, 0.037, 0.17);
 #ifdef SPECULAR_MAP
-    sp = tex2D(TT_JOIN(SpecularSmp, MATERIAL), i.Uv); if (SPECULAR_IS_SRGB) sp.rgb = TT_Linear(sp.rgb);
+    sp = tex2D(SpecularSmp, i.Uv); if (SPECULAR_IS_SRGB) sp.rgb = TT_Linear(sp.rgb);
 #endif
     s.specular = sp.rgb * SPECULAR_COLOR; s.gloss = saturate((USE_GLOSS_MAP ? sp.a : 0.17) * GLOSS);
     return TT_Shade(s, i, selfShadow);
 }
-technique TT_JOIN(Object, MATERIAL)   < string MMDPass = "object";    string Subset = SUBSET; > { pass Draw { VertexShader = compile vs_3_0 TT_VS(); PixelShader = compile ps_3_0 TT_JOIN(PS, MATERIAL)(false); } }
-technique TT_JOIN(ObjectSS, MATERIAL) < string MMDPass = "object_ss"; string Subset = SUBSET; > { pass Draw { VertexShader = compile vs_3_0 TT_VS(); PixelShader = compile ps_3_0 TT_JOIN(PS, MATERIAL)(true); } }
+technique Object   < string MMDPass = "object";    > { pass Draw { VertexShader = compile vs_3_0 TT_VS(); PixelShader = compile ps_3_0 PS(false); } }
+technique ObjectSS < string MMDPass = "object_ss"; > { pass Draw { VertexShader = compile vs_3_0 TT_VS(); PixelShader = compile ps_3_0 PS(true); } }
 
-#undef MATERIAL
-#undef SUBSET
-#undef SEE_THROUGH
-#undef DIFFUSE_MAP
-#undef NORMAL_MAP
-#undef NORMAL_SIGN
-#undef SPECULAR_MAP
-#undef SPECULAR_IS_SRGB
-#undef USE_GLOSS_MAP
-#undef DETAIL_MAP
-#undef DETAIL_UV_SET
-#undef DETAIL_IS_OUTLINE
-#undef DIFFUSE_COLOR
-#undef DETAIL_COLOR
-#undef SPECULAR_COLOR
-#undef GLOSS
-#undef HUE_SATURATION
-#undef TONE_TINT
 // Edges, ground shadows and the shadow map use MMD's own drawing.
 )FX";
 
@@ -193,7 +171,7 @@ void writePmx(const Model& m, const fs::path& p) {
             if (M.tangents) { auto &a = M.v[i[0]], &b = M.v[i[1]], &c = M.v[i[2]]; float e[3], f[3], u1 = b.uv[0][0] - a.uv[0][0], v1 = b.uv[0][1] - a.uv[0][1], u2 = c.uv[0][0] - a.uv[0][0], v2 = c.uv[0][1] - a.uv[0][1], dt = u1 * v2 - u2 * v1; if (fabsf(dt) < 1e-12f) continue; for (int x = 0; x < 3; x++) { e[x] = b.p[x] - a.p[x]; f[x] = c.p[x] - a.p[x]; } float area = 0; for (int x = 0; x < 3; x++) area += fabsf(e[x] * f[(x + 1) % 3] - f[x] * e[(x + 1) % 3]); const float *n = a.n, *q = a.t; float w = q[3] < 0 ? -1.f : 1.f, bt[3] = { (n[1] * q[2] - n[2] * q[1]) * w, (n[2] * q[0] - n[0] * q[2]) * w, (n[0] * q[1] - n[1] * q[0]) * w }; double du = 0, dv = 0; for (int x = 0; x < 3; x++) { du += (e[x] * v2 - f[x] * v1) / dt * q[x]; dv += (f[x] * u1 - e[x] * u2) / dt * bt[x]; } sx[k] += du > 0 ? area : -area; sy[k] += dv > 0 ? area : -area; } } nv += M.v.size(); }
     addUv = std::max(0, std::min(4, addUv)); int cUv = colours && addUv < 4 ? addUv++ : -1; std::vector<int> order; for (int pass = 0; pass < 2; pass++) for (size_t i = 0; i < faces.size(); i++) if (!faces[i].empty() && (i < m.mats.size() && m.mats[i].alpha) == (pass == 1)) order.push_back((int)i);
     // --- textures
-    std::string dir = astem + "_textures"; std::vector<char> see(m.images.size(), 0), used(m.images.size(), 0); for (int i : order) if (i < (int)m.mats.size() && m.mats[i].color >= 0) { used[m.mats[i].color] = 1; if (m.mats[i].alpha) see[m.mats[i].color] = 1; } std::vector<std::string> path; std::error_code ec; if (!m.images.empty()) fs::create_directories(p.parent_path() / fs::u8path(dir), ec); std::map<std::string, int> taken;
+    std::string dir = "Tex"; std::vector<char> see(m.images.size(), 0), used(m.images.size(), 0); for (int i : order) if (i < (int)m.mats.size() && m.mats[i].color >= 0) { used[m.mats[i].color] = 1; if (m.mats[i].alpha) see[m.mats[i].color] = 1; } std::vector<std::string> path; std::error_code ec; if (!m.images.empty()) fs::create_directories(p.parent_path() / fs::u8path(dir), ec); std::map<std::string, int> taken;
     for (size_t i = 0; i < m.images.size(); i++) { std::string n = ascii(m.images[i].name); int k = taken[lower(n)]++; if (k) n += "_" + std::to_string(k + 1); writeFile(p.parent_path() / fs::u8path(dir) / fs::u8path(n + ".png"), used[i] && !see[i] ? opaque(m.images[i].png) : m.images[i].png); path.push_back(dir + "/" + n + ".png"); }
     std::vector<int> tex; auto texIdx = [&](int im) { if (im < 0) return -1; auto it = std::find(tex.begin(), tex.end(), im); if (it == tex.end()) { tex.push_back(im); return (int)tex.size() - 1; } return (int)(it - tex.begin()); }; for (int i : order) if (i < (int)m.mats.size()) texIdx(m.mats[i].color);
     // --- the file. Index sizes: vertices are unsigned, the rest keep -1 free.
@@ -213,9 +191,18 @@ void writePmx(const Model& m, const fs::path& p) {
     u32 ng = 2; for (auto& g : gr) ng += !g.empty(); w.put(ng); text(w, "Root"); text(w, "Root"); w.put((u8)1); w.put(1u); w.put((u8)0); idx(bs, 0); text(w, "表情"); text(w, "Exp"); w.put((u8)1); w.put(0u); for (int g = 0; g < 6; g++) if (!gr[g].empty()) { text(w, GN[g][0]); text(w, GN[g][1]); w.put((u8)0); w.put((u32)gr[g].size()); for (int i : gr[g]) { w.put((u8)0); idx(bs, i); } }
     w.put(0u); w.put(0u); writeFile(p, w.b); // no rigid bodies or joints
     if (!m.fx.on) return;
-    // --- the effect. MMEffect picks up a .fx with the model's name.
-    auto& x = m.fx; std::string s = "// MikuMikuEffect shader for " + astem + ".pmx. Written by Telltale D3DMesh Studio.\n// Keep this file, TelltaleShader.fxsub and the textures folder next to the model.\n// If MMEffect does not load it by itself, assign it in MMEffect > Effect Mapping.\n\n// ---- settings you can change\n"; auto def = [&](const std::string& n, const std::string& v, const char* c = "") { s += "#define " + n + std::string(n.size() < 26 ? 26 - n.size() : 1, ' ') + v + (*c ? std::string("   // ") + c : "") + "\n"; };
-    def("GRAPHIC_BLACK", x.gb ? "1" : "0", "1 = the Definitive Series' heavy black shadows, 0 = off"); def("GRAPHIC_BLACK_THRESHOLD", num(x.gbThreshold), "higher = more black"); def("GRAPHIC_BLACK_SOFTNESS", num(x.gbSoft)); def("GRAPHIC_BLACK_STRENGTH", num(x.gbAlpha)); def("GRAPHIC_BLACK_FADE_START", num(x.gbNear * UNIT), "distance from the camera"); def("GRAPHIC_BLACK_FADE_END", num(x.gbFar * UNIT)); def("INK_LINES", num(x.detail), "strength of the drawn detail lines"); def("EXPOSURE", num(x.exposure)); def("KEY_LIGHT", col(x.key), "multiplied by MMD's light colour"); def("RIM_LIGHT", col(x.rim)); def("SKY_LIGHT", col(x.sky)); def("GROUND_LIGHT", col(x.ground)); s += "\n// ---- materials\n";
-    for (size_t o = 0; o < order.size(); o++) { static const ModelMat none; auto& t = order[o] < (int)m.mats.size() ? m.mats[order[o]] : none; int k = order[o]; auto map2 = [&](const char* n, int im) { if (im >= 0) def(n, "\"" + path[im] + "\""); }; s += "// " + ascii(t.name.empty() ? "material" : t.name) + "\n"; def("MATERIAL", std::to_string(o)); def("SUBSET", "\"" + std::to_string(o) + "\""); def("SEE_THROUGH", t.alpha ? "true" : "false"); map2("DIFFUSE_MAP", t.color); map2("NORMAL_MAP", t.normal); if (t.normal >= 0) def("NORMAL_SIGN", std::string("float2(") + (sx[k] < 0 ? "-1.0" : "1.0") + ", " + (sy[k] < 0 ? "-1.0" : "1.0") + ")"); map2("SPECULAR_MAP", t.spec); def("SPECULAR_IS_SRGB", t.specSrgb ? "true" : "false"); def("USE_GLOSS_MAP", t.glossMap ? "true" : "false"); map2("DETAIL_MAP", t.detail); def("DETAIL_UV_SET", t.detailUV == 1 ? "2" : "1"); def("DETAIL_IS_OUTLINE", t.detailSdf ? "true" : "false"); def("DIFFUSE_COLOR", col(t.diffuseColor)); def("DETAIL_COLOR", col(t.detailColor)); def("SPECULAR_COLOR", col(t.specColor)); def("GLOSS", num(t.glossScale)); if (t.hue || t.sat) def("HUE_SATURATION", "float2(" + num(t.hue) + ", " + num(t.sat) + ")"); if (t.tone) def("TONE_TINT", "float4(" + num(t.toneColor[0]) + ", " + num(t.toneColor[1]) + ", " + num(t.toneColor[2]) + ", " + num(t.tone) + ")"); s += "#include \"TelltaleShader.fxsub\"\n\n"; }
-    auto crlf = [](const std::string& a) { Bytes b; for (char c : a) { if (c == '\n') b.push_back('\r'); b.push_back((u8)c); } return b; }; fs::path fx = p; fx.replace_extension(".fx"); writeFile(fx, crlf(s)); writeFile(p.parent_path() / "TelltaleShader.fxsub", crlf(FXSUB)); (void)plain;
+    // --- the effect. MMEffect loads an .emd with the model's name by itself; it gives every material its own .fx.
+    auto& x = m.fx; std::string s; auto def = [&](const std::string& n, const std::string& v, const char* c = "") { s += "#define " + n + std::string(n.size() < 26 ? 26 - n.size() : 1, ' ') + v + (*c ? std::string("   // ") + c : "") + "\n"; };
+    auto crlf = [](const std::string& a) { Bytes b; for (char c : a) { if (c == '\n') b.push_back('\r'); b.push_back((u8)c); } return b; }; auto safe = [](std::string n) { for (char& c : n) if (!isalnum((u8)c) && c != '-' && c != '_') c = '_'; return n; };
+    std::string fdir = safe(astem) + "_fx"; fs::path fd = p.parent_path() / fdir; fs::create_directories(fd, ec);
+    s = "// Shader settings for every material of " + astem + ".pmx. Written by Telltale D3DMesh Studio.\n// After changing a value, reload the model or update the effects in MMEffect.\n\n";
+    def("GRAPHIC_BLACK", x.gb ? "1" : "0", "1 = the Definitive Series' heavy black shadows, 0 = off"); def("GRAPHIC_BLACK_THRESHOLD", num(x.gbThreshold), "higher = more black"); def("GRAPHIC_BLACK_SOFTNESS", num(x.gbSoft)); def("GRAPHIC_BLACK_STRENGTH", num(x.gbAlpha)); def("GRAPHIC_BLACK_FADE_START", num(x.gbNear * UNIT), "distance from the camera"); def("GRAPHIC_BLACK_FADE_END", num(x.gbFar * UNIT)); def("INK_LINES", num(x.detail), "strength of the drawn detail lines"); def("EXPOSURE", num(x.exposure)); def("KEY_LIGHT", col(x.key), "multiplied by MMD's light colour"); def("RIM_LIGHT", col(x.rim)); def("SKY_LIGHT", col(x.sky)); def("GROUND_LIGHT", col(x.ground));
+    writeFile(fd / "TelltaleSettings.fxsub", crlf(s)); writeFile(fd / "TelltaleShader.fxsub", crlf(FXSUB));
+    std::string emd = "[Info]\nVersion = 3\n\n[Effect]\nObj = none\n"; std::set<std::string> names;
+    for (size_t o = 0; o < order.size(); o++) { static const ModelMat none; int k = order[o]; auto& t = k < (int)m.mats.size() ? m.mats[k] : none; std::string base = safe(ascii(t.name.empty() ? "material" : t.name)), n = base; for (int c = 2; !names.insert(lower(n)).second; c++) n = base + "_" + std::to_string(c);
+        auto map2 = [&](const char* n, int im) { if (im >= 0) def(n, "\"../" + path[im] + "\""); }; s = "// MikuMikuEffect shader for the material \"" + ascii(t.name.empty() ? "material" : t.name) + "\" of " + astem + ".pmx. Written by Telltale D3DMesh Studio.\n// Settings shared by all materials are in TelltaleSettings.fxsub.\n#include \"TelltaleSettings.fxsub\"\n\n"; def("SEE_THROUGH", t.alpha ? "true" : "false"); map2("DIFFUSE_MAP", t.color); map2("NORMAL_MAP", t.normal); if (t.normal >= 0) def("NORMAL_SIGN", std::string("float2(") + (sx[k] < 0 ? "-1.0" : "1.0") + ", " + (sy[k] < 0 ? "-1.0" : "1.0") + ")"); map2("SPECULAR_MAP", t.spec); def("SPECULAR_IS_SRGB", t.specSrgb ? "true" : "false"); def("USE_GLOSS_MAP", t.glossMap ? "true" : "false"); map2("DETAIL_MAP", t.detail); def("DETAIL_UV_SET", t.detailUV == 1 ? "2" : "1"); def("DETAIL_IS_OUTLINE", t.detailSdf ? "true" : "false"); def("DIFFUSE_COLOR", col(t.diffuseColor)); def("DETAIL_COLOR", col(t.detailColor)); def("SPECULAR_COLOR", col(t.specColor)); def("GLOSS", num(t.glossScale)); if (t.hue || t.sat) def("HUE_SATURATION", "float2(" + num(t.hue) + ", " + num(t.sat) + ")"); if (t.tone) def("TONE_TINT", "float4(" + num(t.toneColor[0]) + ", " + num(t.toneColor[1]) + ", " + num(t.toneColor[2]) + ", " + num(t.tone) + ")"); s += "\n#include \"TelltaleShader.fxsub\"\n";
+        writeFile(fd / (n + ".fx"), crlf(s)); emd += "Obj[" + std::to_string(o) + "] = " + fdir + "\\" + n + ".fx\n"; }
+    fs::path ep = p; ep.replace_extension(".emd"); writeFile(ep, crlf(emd));
+    // earlier versions wrote one .fx with the model's name, which MMEffect would also pick up
+    fs::path old = p; old.replace_extension(".fx"); if (fs::exists(old, ec)) try { Bytes b = readFile(old); std::string h(b.begin(), b.begin() + std::min<size_t>(b.size(), 300)); if (h.find("Written by Telltale D3DMesh Studio") != std::string::npos) { fs::path to = old; to += ".old"; fs::rename(old, to, ec); } } catch (const std::exception&) {}
 }

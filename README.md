@@ -123,13 +123,17 @@ Choose **MikuMikuDance (.pmx)** as the format. With the shader option on, you ge
 | File | Contents |
 | --- | --- |
 | `name.pmx` | The model, with bones and weights. Extra UV sets and vertex colours are stored as additional UVs |
-| `name.fx` | The shader settings for each material, for the MikuMikuEffect (MMEffect) add-on |
-| `TelltaleShader.fxsub` | The shader code that the `.fx` uses |
-| `name_textures` | The textures as PNG |
+| `name.emd` | Tells the MikuMikuEffect (MMEffect) add-on which `.fx` each material uses |
+| `name_fx/material.fx` | One shader file per material, named after the material, with its textures and values |
+| `name_fx/TelltaleSettings.fxsub` | Settings shared by all materials: light, Graphic Black and ink lines |
+| `name_fx/TelltaleShader.fxsub` | The shader code that every `.fx` uses |
+| `Tex` | The textures as PNG. Models exported to the same folder share it |
 
-Keep these files together. If MMEffect doesn't load the shader by itself, choose `name.fx` in its Effect Mapping window.
+Keep these files together, and give the `.emd` the same name as the `.pmx`. MMEffect then loads it with the model. If it doesn't, open MMEffect's Effect Mapping window, select the model and load the `.emd` from the File menu.
 
-- The shader starts with your current **Lighting** settings. To change them later, edit the values at the top of the `.fx` in a text editor. For example, `GRAPHIC_BLACK 1` turns on Graphic Black.
+The `.emd` lists materials by number. If you reorder or delete materials in a PMX editor, change the numbers to match.
+
+- The shader starts with your current **Lighting** settings. To change them later, edit `TelltaleSettings.fxsub` in a text editor and reload the model. For example, `GRAPHIC_BLACK 1` turns on Graphic Black. To change one material, edit its own `.fx`.
 - Turn on self shadow in MMD for cast shadows.
 - **MMD bone names and leg IK** lets MMD motions find the bones. The model stands in a T-pose, while most motions expect lowered arms, so arms may sit too high until you correct them.
 - There are no face sliders or physics. The face is posed with its bones.
